@@ -20,14 +20,20 @@ app.get('/health', (req, res) => {
 app.get('/api/orders', async (req, res) => {
   try {
     let sql = 'SELECT * FROM orders';
+    const params = [];
+
     if (req.query.status) {
-      sql += " WHERE status = '" + req.query.status + "'";
+      params.push(req.query.status);
+      sql += ' WHERE status = $1';
     }
+
     sql += ' ORDER BY id DESC LIMIT 100';
-    const result = await pool.query(sql);
+
+    const result = await pool.query(sql, params);
     res.json(result.rows.map(formatOrder));
   } catch (e) {
-    res.status(500).json({ error: e.message, stack: e.stack });
+    console.error('Error fetching orders:', e);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -39,7 +45,8 @@ app.get('/api/orders/:id', async (req, res) => {
     }
     res.json(formatOrder(result.rows[0]));
   } catch (e) {
-    res.status(500).json({ error: e.message, stack: e.stack });
+    console.error('Error fetching order:', e);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -58,7 +65,8 @@ app.post('/api/orders', async (req, res) => {
     await redis.lPush('order_events', JSON.stringify({ id: order.id, item: order.item, distanceKm: 2 }));
     res.status(201).json(formatOrder(order));
   } catch (e) {
-    res.status(500).json({ error: e.message, stack: e.stack });
+    console.error('Error creating order:', e);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

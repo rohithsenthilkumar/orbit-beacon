@@ -8,7 +8,7 @@ const redis = require('./redis');
 const { validateOrder, formatOrder } = require('./utils');
 
 const app = express();
-app.use(cors());
+app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
 app.use(express.json());
 
 console.log('Starting Beacon API with config:', JSON.stringify(config));

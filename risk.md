@@ -37,5 +37,17 @@ so if we give the service name to be api we can remove the entire localhost part
 
 #
 
-# 5. 
+# 5. Stack Traces Exposed in API Errors IN 
+
+e.stack can expose the internal directory structure with the error message to fix it we can log the errors in the server and give the client a generic error message like internal server error and logging in 
+
+#
+
+# 6. ALLOWING CORS IN /services/api/index.js
+
+basically browsers dont allow cors but if set it to empty it allows cross origin requests which is not safe to block this
+
+app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
+
+we add the above line as in if i am using in localhost we can set the CORS_ORIGIN in my .env file and access it like localhost:3000 and 8000 are cors so it will allow and in production its not set and the entire statement is false and cors is not allowed 
 

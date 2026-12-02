@@ -13,8 +13,15 @@ app.use(express.json());
 
 console.log('Starting Beacon API with config:', JSON.stringify(config));
 
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
+app.get('/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    await redis.ping();
+    res.json({ status: 'ok' });
+  } catch (e) {
+    console.error('Healthcheck failed:', e);
+    res.status(503).json({ status: 'error' });
+  }
 });
 
 app.get('/api/orders', async (req, res) => {

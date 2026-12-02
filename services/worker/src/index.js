@@ -17,9 +17,15 @@ redis.on('error', (e) => console.log('redis error', e.message));
 const history = [];
 
 async function handle(evt) {
-  const eta = estimateEta(evt.distanceKm || 2);
+  const { rows } = await pool.query('SELECT status FROM orders WHERE id = $1', [evt.id]);
+  if (rows.length === 0) {
+    console.warn('order not found:', evt.id);
+    return;
+  }
+  const status = nextStatus(rows[0].status);
+  const eta = status === 'delivered' ? 0 : estimateEta(evt.distanceKm || 2);
   await pool.query('UPDATE orders SET status = $1, eta_minutes = $2 WHERE id = $3', [
-    nextStatus('placed'),
+    status,
     eta,
     evt.id,
   ]);

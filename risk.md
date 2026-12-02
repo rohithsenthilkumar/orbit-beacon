@@ -51,3 +51,22 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
 
 we add the above line as in if i am using in localhost we can set the CORS_ORIGIN in my .env file and access it like localhost:3000 and 8000 are cors so it will allow and in production its not set and the entire statement is false and cors is not allowed 
 
+#
+
+# 7. HEALTH CHECK in services/api/src/index.js
+
+without checking the db or redis the backend just sends health status ok which might lead to many issues and debugging harder to fix this we will add actual health check for db and ping pong for redis and then send the result
+
+#
+
+# 8. WORKER STATUS BUG in services/worker/src/index.js
+
+worker status was in placed instead of actually checking in the db so fixed it to check from db and set eta to 0 if delivered or set the calculated eta
+
+#
+
+# 9. MIGRATION RERUN FIX IN services/api/src/migration.js
+
+the table was createed inspite of checking if already exist or not so fixed it by storing the sql files created in a seperate schema so if a file is already run and table is cretaed no need to rerun and no error would be caused
+
+#

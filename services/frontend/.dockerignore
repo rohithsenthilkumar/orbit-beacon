@@ -1,0 +1,6 @@
+dist
+node_modules
+serve.js
+.env*
+npm-debug.log
+.git

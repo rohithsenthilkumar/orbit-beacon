@@ -4,10 +4,10 @@ const { nextStatus, estimateEta } = require('./process');
 
 const pool = new Pool({
   host: process.env.DB_HOST || 'localhost',
-  port: 5432,
-  user: 'beacon_admin',
-  password: 'Beacon@2024!',
-  database: 'beacon',
+  port: Number(process.env.DB_PORT) || 5432,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+  database: process.env.DB_NAME,
 });
 
 const redis = createClient({ url: process.env.REDIS_URL || 'redis://localhost:6379' });

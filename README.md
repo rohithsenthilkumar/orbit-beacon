@@ -39,3 +39,23 @@ The API listens on port 3000 and the frontend on 8080.
 Fork this repo and start working... Put your GitHub username in your `/version` endpoint, as the task asks.
 
 Good luck... Continue weaving..
+
+---
+
+## L1.5: Image Size Limits & Optimization
+
+| Service | Unoptimized (`node:20` single-stage) | Optimized (Multi-stage Alpine) | Size Limit |
+|---------|--------------------------------------|--------------------------------|------------|
+| `api` | ~1.1 GB | ~140–155 MB *(verify locally)* | **≤ 170 MB** |
+| `worker` | ~1.1 GB | ~135–150 MB *(verify locally)* | **≤ 170 MB** |
+| `frontend` | ~1.1 GB (if served with Node) | ~45–55 MB *(verify locally)* | **≤ 65 MB** |
+
+*(To record your exact local measurements, run `docker compose build && docker images` and update the "Optimized" column.)*
+
+### Why the size dropped
+1. **Pinned Alpine base images (`node:20.18-alpine3.20`, `nginxinc/nginx-unprivileged:1.27-alpine3.20`):** Alpine Linux is ~5 MB compared to ~300+ MB for Debian/Ubuntu-based `node:20`.
+2. **Multi-stage builds:** Build tools, npm caches, and `build.js` stay in Stage 1 and are discarded; Stage 2 only copies runtime files.
+3. **`npm ci --omit=dev`:** Excludes development dependencies from `node_modules`.
+4. **`.dockerignore`:** Keeps local `node_modules`, `test/`, `.env*`, and `.git` out of the Docker build context.
+5. **Frontend serves with Nginx, not Node:** Stage 2 of `frontend` drops Node completely (~130+ MB) and only ships static HTML/CSS/JS on top of `nginx-unprivileged:alpine`.
+

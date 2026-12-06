@@ -7,7 +7,15 @@ RUN npm ci --omit=dev
 # Stage 2: Final minimal runtime image
 FROM node:20.18-alpine3.20 AS runner
 WORKDIR /app
-ENV NODE_ENV=production
+
+ARG GIT_COMMIT=unknown
+ARG BUILD_TIME=unknown
+ARG GITHUB_USER=unknown
+
+ENV NODE_ENV=production \
+    GIT_COMMIT=$GIT_COMMIT \
+    BUILD_TIME=$BUILD_TIME \
+    GITHUB_USER=$GITHUB_USER
 
 # Copy only production dependencies and application source
 COPY --from=deps /app/node_modules ./node_modules

@@ -44,6 +44,10 @@ services:
   api:
     build:
       context: ./services/api
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+        BUILD_TIME: ${BUILD_TIME:-unknown}
+        GITHUB_USER: ${GITHUB_USER:-rohithsenthilkumar}
     restart: unless-stopped
     environment:
       PORT: ${PORT:-3000}

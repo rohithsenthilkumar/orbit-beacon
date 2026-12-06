@@ -24,6 +24,14 @@ app.get('/health', async (req, res) => {
   }
 });
 
+app.get('/version', (req, res) => {
+  res.json({
+    commit: process.env.GIT_COMMIT || 'unknown',
+    buildTime: process.env.BUILD_TIME || 'unknown',
+    github: process.env.GITHUB_USER || 'unknown',
+  });
+});
+
 app.get('/api/orders', async (req, res) => {
   try {
     let sql = 'SELECT * FROM orders';

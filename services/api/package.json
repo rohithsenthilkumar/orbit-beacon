@@ -7,7 +7,7 @@
     "start": "node src/index.js",
     "migrate": "node src/migrate.js",
     "test": "node --test",
-    "lint": "echo \"no linter set up yet\""
+    "lint": "eslint ."
   },
   "engines": {
     "node": ">=18"
@@ -18,5 +18,8 @@
     "lodash": "^4.18.1",
     "pg": "8.11.3",
     "redis": "4.6.7"
+  },
+  "devDependencies": {
+    "eslint": "^9.15.0"
   }
 }

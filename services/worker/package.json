@@ -6,10 +6,13 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
-    "lint": "echo \"no linter set up yet\""
+    "lint": "eslint ."
   },
   "dependencies": {
     "pg": "8.11.3",
     "redis": "4.6.7"
+  },
+  "devDependencies": {
+    "eslint": "^9.15.0"
   }
 }

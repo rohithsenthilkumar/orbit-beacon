@@ -4,6 +4,11 @@
   "description": "Beacon order board (static site)",
   "scripts": {
     "build": "node build.js",
-    "start": "node serve.js"
+    "start": "node serve.js",
+    "test": "node --test",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "eslint": "^9.15.0"
   }
 }

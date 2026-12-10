@@ -46,5 +46,24 @@ pipeline {
                 }
             }
         }
+
+
+        stage('Secret Scan') {
+            steps {
+                echo 'Scanning repository for exposed secrets...'
+
+                sh '''
+                    docker run --rm \
+                      -v "$WORKSPACE:/repo:ro" \
+                      ghcr.io/gitleaks/gitleaks:v8.30.1 \
+                      detect \
+                      --source=/repo \
+                      --redact \
+                      --no-banner \
+                      --timeout=120
+                '''
+            }
+        }
+
     }
 }

@@ -100,6 +100,24 @@ pipeline {
                 }
             }
         }
+        stage('Trivy Image Scan') {
+            steps {
+                script {
+                    def images = ['api', 'worker', 'frontend']
+
+                    for (service in images) {
+                        sh """
+                            trivy --config "" image \
+                                --ignorefile /dev/null \
+                                --scanners vuln \
+                                --severity HIGH,CRITICAL \
+                                --exit-code 1 \
+                                orbit-${service}:${IMAGE_TAG}
+                        """
+                    }
+                }
+            }
+        }
 
 
     }

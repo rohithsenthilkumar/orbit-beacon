@@ -7,6 +7,9 @@ RUN npm run build
 
 # Stage 2: Serve static files + reverse proxy with unprivileged Nginx (non-root)
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS runner
+USER root
+RUN apk upgrade --no-cache
+USER 101
 
 # Remove default site and copy built assets + custom nginx config
 COPY --from=builder /app/dist /usr/share/nginx/html

@@ -1,15 +1,14 @@
 # Stage 1: Install production dependencies
 FROM node:24.20.0-alpine3.24 AS deps
-RUN apk upgrade --no-cache \
- && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # Stage 2: Final minimal runtime image
 FROM node:24.20.0-alpine3.24 AS runner
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
-
 ARG GIT_COMMIT=unknown
 ARG BUILD_TIME=unknown
 ARG GITHUB_USER=unknown

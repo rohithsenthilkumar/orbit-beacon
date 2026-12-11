@@ -119,6 +119,39 @@ pipeline {
             }
         }
 
+        stage('Push Images to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        set +x
+
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            -u "$DOCKERHUB_USER" \
+                            --password-stdin
+
+                        for service in api worker frontend; do
+                            docker tag \
+                                "orbit-${service}:${IMAGE_TAG}" \
+                                "$DOCKERHUB_USER/orbit-${service}:${IMAGE_TAG}"
+
+                            docker push \
+                                "$DOCKERHUB_USER/orbit-${service}:${IMAGE_TAG}"
+                        done
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+
 
     }
 }

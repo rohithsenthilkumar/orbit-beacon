@@ -1,12 +1,12 @@
 # Stage 1: Build static frontend assets
-FROM node:20.18-alpine3.20 AS builder
+FROM node:24.20.0-alpine3.24 AS builder
 WORKDIR /app
 COPY package.json build.js ./
 COPY src ./src
 RUN npm run build
 
 # Stage 2: Serve static files + reverse proxy with unprivileged Nginx (non-root)
-FROM nginxinc/nginx-unprivileged:1.27-alpine3.20 AS runner
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS runner
 
 # Remove default site and copy built assets + custom nginx config
 COPY --from=builder /app/dist /usr/share/nginx/html

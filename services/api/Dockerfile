@@ -1,11 +1,11 @@
 # Stage 1: Install production dependencies
-FROM node:20.18-alpine3.20 AS deps
+FROM node:24.20.0-alpine3.24 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # Stage 2: Final minimal runtime image
-FROM node:20.18-alpine3.20 AS runner
+FROM node:24.20.0-alpine3.24 AS runner
 WORKDIR /app
 
 ARG GIT_COMMIT=unknown

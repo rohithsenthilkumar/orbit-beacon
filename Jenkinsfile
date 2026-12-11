@@ -64,6 +64,43 @@ pipeline {
                 '''
             }
         }
+        
+        stage('Build Docker Images') {
+            steps {
+                script {
+                    // Get the short commit SHA
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "Building images with tag: ${env.IMAGE_TAG}"
+
+                    // Build API image
+                    sh """
+                        docker build \
+                        -t orbit-api:${IMAGE_TAG} \
+                            --build-arg GIT_COMMIT=${IMAGE_TAG} \
+                            ./services/api
+                    """
+
+                    // Build Worker image
+                    sh """
+                        docker build \
+                            -t orbit-worker:${IMAGE_TAG} \
+                            ./services/worker
+                    """
+
+                    // Build Frontend image
+                    sh """
+                        docker build \
+                            -t orbit-frontend:${IMAGE_TAG} \
+                            ./services/frontend
+                    """
+                }
+            }
+        }
+
 
     }
 }

@@ -172,7 +172,6 @@ pipeline {
 
                             echo "=== Testing EC2 connection ==="
                             ssh -vvv -o BatchMode=yes \
-                                -o IdentitiesOnly=yes \
                                 ubuntu@172.31.45.161 \
                                 'whoami'
                         '''

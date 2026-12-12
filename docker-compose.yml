@@ -42,12 +42,7 @@ services:
       - beacon_net
 
   api:
-    build:
-      context: ./services/api
-      args:
-        GIT_COMMIT: ${GIT_COMMIT:-unknown}
-        BUILD_TIME: ${BUILD_TIME:-unknown}
-        GITHUB_USER: ${GITHUB_USER:-rohithsenthilkumar}
+    image: ${DOCKERHUB_USER}/orbit-api:${IMAGE_TAG}
     restart: unless-stopped
     environment:
       PORT: ${PORT:-3000}
@@ -73,8 +68,7 @@ services:
       - beacon_net
 
   worker:
-    build:
-      context: ./services/worker
+    image: ${DOCKERHUB_USER}/orbit-worker:${IMAGE_TAG}
     restart: unless-stopped
     environment:
       DB_HOST: ${DB_HOST:-postgres}
@@ -97,8 +91,7 @@ services:
       - beacon_net
 
   frontend:
-    build:
-      context: ./services/frontend
+    image: ${DOCKERHUB_USER}/orbit-frontend:${IMAGE_TAG}
     restart: unless-stopped
     deploy:
       resources:

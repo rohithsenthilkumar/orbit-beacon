@@ -151,33 +151,81 @@ pipeline {
             }
         }
 
-        stage('Deploy to EC2') {
-            steps {
-                script {
-                    withCredentials([
-                        usernamePassword(
-                            credentialsId: 'dockerhub-credentials',
-                            usernameVariable: 'DH_USER',
-                            passwordVariable: 'DH_TOKEN'
-                        ),
-                        file(
-                            credentialsId: 'orbit-env-file',
-                            variable: 'ENV_FILE'
-                        )
-                    ]) {
-                        sshagent(credentials: ['ec2-deploy-key']) {
-                            sh '''
-                                echo "=== Jenkins SSH identities ==="
-                                ssh-add -l
+        
+                stage('Deploy to EC2') {
+                    steps {
+                        script {
+                            withCredentials([
+                                usernamePassword(
+                                    credentialsId: 'dockerhub-credentials',
+                                    usernameVariable: 'DH_USER',
+                                    passwordVariable: 'DH_TOKEN'
+                                ),
+                                file(
+                                    credentialsId: 'orbit-env-file',
+                                    variable: 'ENV_FILE'
+                                )
+                            ]) {
+                                sshagent(credentials: ['ec2-deploy-key']) {
+                                    sh '''
+                                        set -e
+                                        set +x
 
-                                echo "=== Testing EC2 connection ==="
-                                ssh -o BatchMode=yes ubuntu@172.31.45.161 'whoami'
-                            '''
-                        }   
+                                        DEPLOY_DIR="/home/ubuntu/orbit-deploy"
+                                        DEPLOY_HOST="172.31.45.161"
+
+                                        echo "Preparing deployment directory..."
+
+                                        ssh -o StrictHostKeyChecking=accept-new \
+                                            ubuntu@$DEPLOY_HOST \
+                                            "mkdir -p $DEPLOY_DIR"
+
+                                        echo "Transferring deployment configuration..."
+
+                                        scp -o StrictHostKeyChecking=accept-new \
+                                            docker-compose.yml \
+                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+
+                                        scp -r -o StrictHostKeyChecking=accept-new \
+                                            nginx \
+                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+
+                                        scp -o StrictHostKeyChecking=accept-new \
+                                            "$ENV_FILE" \
+                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/.env
+
+                                        ssh -o StrictHostKeyChecking=accept-new \
+                                            ubuntu@$DEPLOY_HOST \
+                                            "chmod 600 $DEPLOY_DIR/.env"
+
+                                        echo "Authenticating with Docker Hub..."
+
+                                        printf '%s' "$DH_TOKEN" | ssh \
+                                            -o StrictHostKeyChecking=accept-new \
+                                            ubuntu@$DEPLOY_HOST \
+                                            "docker login -u '$DH_USER' --password-stdin"
+
+                                        echo "Pulling and deploying images..."
+
+                                        ssh -o StrictHostKeyChecking=accept-new \
+                                            ubuntu@$DEPLOY_HOST \
+                                            "cd $DEPLOY_DIR &&
+                                             IMAGE_TAG='$IMAGE_TAG' \
+                                             DOCKERHUB_USER='$DH_USER' \
+                                             docker compose pull &&
+                                             IMAGE_TAG='$IMAGE_TAG' \
+                                             DOCKERHUB_USER='$DH_USER' \
+                                             docker compose up -d --remove-orphans &&
+                                             docker logout"
+
+                                        echo "Deployment completed for commit: $IMAGE_TAG"
+                                    '''
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
+
 
 
 

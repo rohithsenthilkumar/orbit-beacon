@@ -167,15 +167,13 @@ pipeline {
                     ]) {
                         sshagent(credentials: ['ec2-deploy-key']) {
                             sh '''
-                            echo "=== Jenkins SSH identities ==="
-                            ssh-add -l
+                                echo "=== Jenkins SSH identities ==="
+                                ssh-add -l
 
-                            echo "=== Testing EC2 connection ==="
-                            ssh -vvv -o BatchMode=yes \
-                                ubuntu@172.31.45.161 \
-                                'whoami'
-                        '''
-                        }
+                                echo "=== Testing EC2 connection ==="
+                                ssh -o BatchMode=yes ubuntu@172.31.45.161 'whoami'
+                            '''
+                        }   
                     }
                 }
             }

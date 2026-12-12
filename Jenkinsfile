@@ -152,79 +152,216 @@ pipeline {
         }
 
         
-                stage('Deploy to EC2') {
-                    steps {
-                        script {
-                            withCredentials([
-                                usernamePassword(
-                                    credentialsId: 'dockerhub-credentials',
-                                    usernameVariable: 'DH_USER',
-                                    passwordVariable: 'DH_TOKEN'
-                                ),
-                                file(
-                                    credentialsId: 'orbit-env-file',
-                                    variable: 'ENV_FILE'
-                                )
-                            ]) {
-                                sshagent(credentials: ['ec2-deploy-key']) {
-                                    sh '''
-                                        set -e
-                                        set +x
+        
+        stage('Deploy to EC2') {
+            steps {
+                script {
+                        withCredentials([
+                            usernamePassword(
+                                credentialsId: 'dockerhub-credentials',
+                                usernameVariable: 'DH_USER',
+                                passwordVariable: 'DH_TOKEN'
+                            ),
+                            file(
+                                credentialsId: 'orbit-env-file',
+                                variable: 'ENV_FILE'
+                        )
+                    ]) {
+                        sshagent(credentials: ['ec2-deploy-key']) {
+                            sh '''
+                                set -e
+                                set +x
 
-                                        DEPLOY_DIR="/home/ubuntu/orbit-deploy"
-                                        DEPLOY_HOST="172.31.45.161"
+                                DEPLOY_DIR="/home/ubuntu/orbit-deploy"
+                                DEPLOY_HOST="172.31.45.161"
 
-                                        echo "Preparing deployment directory..."
+                                echo "Preparing deployment directory..."
 
-                                        ssh -o StrictHostKeyChecking=accept-new \
-                                            ubuntu@$DEPLOY_HOST \
-                                            "mkdir -p $DEPLOY_DIR"
+                                ssh -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@$DEPLOY_HOST \
+                                    "mkdir -p $DEPLOY_DIR"
 
-                                        echo "Transferring deployment configuration..."
+                                echo "Transferring deployment configuration..."
 
-                                        scp -o StrictHostKeyChecking=accept-new \
-                                            docker-compose.yml \
-                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+                                scp -o StrictHostKeyChecking=accept-new \
+                                    docker-compose.yml \
+                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
 
-                                        scp -r -o StrictHostKeyChecking=accept-new \
-                                            nginx \
-                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+                                scp -r -o StrictHostKeyChecking=accept-new \
+                                    nginx \
+                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
 
-                                        scp -o StrictHostKeyChecking=accept-new \
-                                            "$ENV_FILE" \
-                                            ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/.env
+                                scp -o StrictHostKeyChecking=accept-new \
+                                    "$ENV_FILE" \
+                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/.env
 
-                                        ssh -o StrictHostKeyChecking=accept-new \
-                                            ubuntu@$DEPLOY_HOST \
-                                            "chmod 600 $DEPLOY_DIR/.env"
+                                ssh -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@$DEPLOY_HOST \
+                                    "chmod 600 $DEPLOY_DIR/.env"
 
-                                        echo "Authenticating with Docker Hub..."
+                                echo "Authenticating with Docker Hub..."
 
-                                        printf '%s' "$DH_TOKEN" | ssh \
-                                            -o StrictHostKeyChecking=accept-new \
-                                            ubuntu@$DEPLOY_HOST \
-                                            "docker login -u '$DH_USER' --password-stdin"
+                                printf '%s' "$DH_TOKEN" | ssh \
+                                    -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@$DEPLOY_HOST \
+                                    "docker login -u '$DH_USER' --password-stdin"
 
-                                        echo "Pulling and deploying images..."
+                                echo "Deploying and verifying commit: $IMAGE_TAG"
 
-                                        ssh -o StrictHostKeyChecking=accept-new \
-                                            ubuntu@$DEPLOY_HOST \
-                                            "cd $DEPLOY_DIR &&
-                                             IMAGE_TAG='$IMAGE_TAG' \
-                                             DOCKERHUB_USER='$DH_USER' \
-                                             docker compose pull &&
-                                             IMAGE_TAG='$IMAGE_TAG' \
-                                             DOCKERHUB_USER='$DH_USER' \
-                                             docker compose up -d --remove-orphans &&
-                                             docker logout"
+                                ssh -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@$DEPLOY_HOST \
+                                    "bash -s -- '$IMAGE_TAG' '$DH_USER'" <<'REMOTE_SCRIPT'
 
-                                        echo "Deployment completed for commit: $IMAGE_TAG"
-                                    '''
+                                set -Eeuo pipefail
+
+                                NEW_TAG="$1"
+                                DOCKERHUB_USER="$2"
+                                DEPLOY_DIR="/home/ubuntu/orbit-deploy"
+
+                                cd "$DEPLOY_DIR"
+
+                                # Read the last successfully deployed version.
+                                if [ ! -s .last-good-tag ]; then
+                                    echo "ERROR: No previous successful deployment recorded."
+                                    echo "Cannot guarantee automatic rollback."
+                                    docker logout || true
+                                    exit 1
+                                fi
+
+                                PREVIOUS_TAG=$(cat .last-good-tag)
+
+                                echo "Previous working version: $PREVIOUS_TAG"
+                                echo "New version: $NEW_TAG"
+
+                                # Wait until all six services are healthy.
+                                wait_for_healthy() {
+                                    local attempt service container status
+                                    local all_healthy
+
+                                    for attempt in $(seq 1 60); do
+                                        all_healthy=true
+
+                                        for service in postgres redis api worker frontend nginx; do
+                                            container=$(docker compose ps -q "$service")
+
+                                            if [ -z "$container" ]; then
+                                                all_healthy=false
+                                                break
+                                            fi
+
+                                            status=$(docker inspect \
+                                                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' \
+                                                "$container")
+
+                                            if [ "$status" != "healthy" ]; then
+                                                all_healthy=false
+                                                break
+                                            fi
+                                        done
+
+                                        if [ "$all_healthy" = true ]; then
+                                            echo "All six services are healthy."
+                                            return 0
+                                        fi
+
+                                        sleep 2
+                                    done
+
+                                    echo "ERROR: Services did not all become healthy."
+                                    docker compose ps
+                                    return 1
                                 }
-                            }
+
+                                # Deploy a version and run its smoke tests.
+                                deploy_and_verify() {
+                                    local tag="$1"
+                                    local version_json
+
+                                    export IMAGE_TAG="$tag"
+                                    export DOCKERHUB_USER
+
+                                    echo "Pulling images for $tag..."
+                                    docker compose pull || return 1
+
+                                    echo "Starting services..."
+                                    docker compose up -d --remove-orphans || return 1
+
+                                    echo "Checking Nginx configuration..."
+                                    docker compose exec -T nginx nginx -t || return 1
+                                    docker compose exec -T nginx nginx -s reload || return 1
+
+                                    echo "Waiting for healthy containers..."
+                                    wait_for_healthy || return 1
+
+                                    echo "Testing API health endpoint..."
+                                    curl -fsS http://127.0.0.1/health || return 1
+                                    echo
+
+                                    echo "Testing frontend..."
+                                    curl -fsS -o /dev/null http://127.0.0.1/ || return 1
+
+                                    echo "Testing deployed version..."
+                                    version_json=$(curl -fsS http://127.0.0.1/version) || return 1
+                                    echo "$version_json"
+
+                                    printf '%s' "$version_json" |
+                                        python3 -c '
+        import json
+        import sys
+
+        data = json.load(sys.stdin)
+        expected = sys.argv[1]
+        actual = data.get("commit")
+
+        if actual != expected:
+            print(f"SHA mismatch: expected {expected}, got {actual}")
+            sys.exit(1)
+
+        print(f"Version verified: {actual}")
+        ' "$tag" || return 1
+
+                                    return 0
+                                }
+
+                                # Attempt the new deployment.
+                                if deploy_and_verify "$NEW_TAG"; then
+                                    echo "New deployment passed all checks."
+
+                                    printf '%s\n' "$NEW_TAG" > .last-good-tag.tmp
+                                    mv .last-good-tag.tmp .last-good-tag
+
+                                    docker logout || true
+
+                                    echo "Recorded $NEW_TAG as the last known good version."
+                                    exit 0
+                                fi
+
+                                echo "ERROR: New deployment failed verification."
+                                echo "Rolling back to $PREVIOUS_TAG..."
+
+                                if deploy_and_verify "$PREVIOUS_TAG"; then
+                                    echo "Rollback successful."
+
+                                    docker logout || true
+
+                                    echo "Previous version $PREVIOUS_TAG is running."
+                                    exit 1
+                                fi
+
+                                echo "CRITICAL: Automatic rollback also failed."
+                                docker compose ps
+                                docker compose logs --tail=50
+                                docker logout || true
+                                exit 1
+
+REMOTE_SCRIPT
+                            '''
                         }
                     }
                 }
+            }
+        }
+
 
 
 

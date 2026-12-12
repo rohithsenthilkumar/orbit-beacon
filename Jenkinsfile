@@ -303,22 +303,9 @@ pipeline {
                                     echo "Testing deployed version..."
                                     version_json=$(curl -fsS http://127.0.0.1/version) || return 1
                                     echo "$version_json"
-
+                                    # Keep Python on one line to avoid indentation errors in nested scripts.
                                     printf '%s' "$version_json" |
-                                        python3 -c '
-        import json
-        import sys
-
-        data = json.load(sys.stdin)
-        expected = sys.argv[1]
-        actual = data.get("commit")
-
-        if actual != expected:
-            print(f"SHA mismatch: expected {expected}, got {actual}")
-            sys.exit(1)
-
-        print(f"Version verified: {actual}")
-        ' "$tag" || return 1
+                                        python3 -c 'import json,sys; actual=json.load(sys.stdin).get("commit"); expected=sys.argv[1]; print(f"Version verified: {actual}") if actual == expected else sys.exit(f"SHA mismatch: expected {expected}, got {actual}")' "$tag" || return 1
 
                                     return 0
                                 }

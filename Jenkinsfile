@@ -151,6 +151,73 @@ pipeline {
             }
         }
 
+        stage('Deploy to EC2') {
+            steps {
+                script {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'dockerhub-credentials',
+                            usernameVariable: 'DH_USER',
+                            passwordVariable: 'DH_TOKEN'
+                        ),
+                        file(
+                            credentialsId: 'orbit-env-file',
+                            variable: 'ENV_FILE'
+                        )
+                    ]) {
+                        sshagent(credentials: ['ec2-deploy-key']) {
+                            sh '''
+                                set -e
+                                set +x
+
+                                DEPLOY_DIR="/home/ubuntu/orbit-deploy"
+
+                                # Prepare deployment directory
+                                ssh -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@172.31.45.161 \
+                                    "mkdir -p $DEPLOY_DIR"
+
+                                # Transfer deployment configuration
+                                scp -o StrictHostKeyChecking=accept-new \
+                                    docker-compose.yml \
+                                    ubuntu@172.31.45.161:$DEPLOY_DIR/
+
+                                scp -r -o StrictHostKeyChecking=accept-new \
+                                    nginx \
+                                    ubuntu@172.31.45.161:$DEPLOY_DIR/
+
+                                # Transfer environment file
+                                scp -o StrictHostKeyChecking=accept-new \
+                                    "$ENV_FILE" \
+                                    ubuntu@172.31.45.161:$DEPLOY_DIR/.env
+
+                                # Authenticate on the deployment VM
+                                printf '%s' "$DH_TOKEN" | ssh \
+                                    -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@172.31.45.161 \
+                                    "docker login -u '$DH_USER' --password-stdin"
+
+                                # Pull and deploy exact image versions
+                                ssh -o StrictHostKeyChecking=accept-new \
+                                    ubuntu@172.31.45.161 \
+                                    "cd $DEPLOY_DIR &&
+                                    IMAGE_TAG='$IMAGE_TAG' \
+                                    DOCKERHUB_USER='$DH_USER' \
+                                    docker compose pull &&
+                                    IMAGE_TAG='$IMAGE_TAG' \
+                                    DOCKERHUB_USER='$DH_USER' \
+                                     docker compose up -d --remove-orphans &&
+                                     docker logout"
+
+                                echo "Deployment completed for commit: $IMAGE_TAG"
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+
 
 
     }

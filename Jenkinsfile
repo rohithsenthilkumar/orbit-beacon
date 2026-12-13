@@ -210,7 +210,7 @@ main() {
     }
 
     # For a rollback test, change the second argument to "wrong-sha"
-    if deploy "$new_tag" "$new_tag"; then
+    if deploy "$new_tag" "wrong_sha"; then
         echo "$new_tag" > .last-good-tag
         echo "SUCCESS: $new_tag is live."
         exit 0

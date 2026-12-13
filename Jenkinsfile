@@ -1,6 +1,10 @@
-
 pipeline {
     agent any
+
+    // L2.1: start the pipeline on a GitHub push
+    triggers {
+        githubPush()
+    }
 
     options {
         timestamps()
@@ -155,211 +159,79 @@ pipeline {
         
         stage('Deploy to EC2') {
             steps {
-                script {
-                        withCredentials([
-                            usernamePassword(
-                                credentialsId: 'dockerhub-credentials',
-                                usernameVariable: 'DH_USER',
-                                passwordVariable: 'DH_TOKEN'
-                            ),
-                            file(
-                                credentialsId: 'orbit-env-file',
-                                variable: 'ENV_FILE'
-                        )
-                    ]) {
-                        sshagent(credentials: ['ec2-deploy-key']) {
-                            sh '''
-                                set -e
-                                set +x
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    ),
+                    file(credentialsId: 'orbit-env-file', variable: 'ENV_FILE')
+                ]) {
+                    sshagent(credentials: ['ec2-deploy-key']) {
+                        sh '''
+                            set -e
+                            set +x
 
-                                DEPLOY_DIR="/home/ubuntu/orbit-deploy"
-                                DEPLOY_HOST="172.31.45.161"
+                            HOST="ubuntu@172.31.45.161"
+                            DIR="/home/ubuntu/orbit-deploy"
+                            OPTS="-o StrictHostKeyChecking=accept-new"
 
-                                echo "Preparing deployment directory..."
+                            # 1. Copy the files to the server
+                            ssh $OPTS $HOST "mkdir -p $DIR"
+                            scp $OPTS -r docker-compose.yml nginx $HOST:$DIR/
+                            scp $OPTS "$ENV_FILE" $HOST:$DIR/.env
+                            ssh $OPTS $HOST "chmod 600 $DIR/.env"
 
-                                ssh -o StrictHostKeyChecking=accept-new \
-                                    ubuntu@$DEPLOY_HOST \
-                                    "mkdir -p $DEPLOY_DIR"
+                            # 2. Log the server in to Docker Hub
+                            printf '%s' "$DH_TOKEN" | ssh $OPTS $HOST "docker login -u '$DH_USER' --password-stdin"
 
-                                echo "Transferring deployment configuration..."
+                            # 3. Deploy, verify, and roll back if needed
+                            ssh $OPTS $HOST "bash -s -- '$IMAGE_TAG' '$DH_USER'" <<'REMOTE_SCRIPT'
+main() {
+    set -Eeuo pipefail
+    trap 'docker logout || true' EXIT
 
-                                scp -o StrictHostKeyChecking=accept-new \
-                                    docker-compose.yml \
-                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+    cd /home/ubuntu/orbit-deploy
+    export DOCKERHUB_USER="$2"
+    local new_tag="$1" old_tag
+    old_tag=$(cat .last-good-tag)    # stops here if the file is missing
+    [ -n "$old_tag" ]                # stops here if the file is empty
 
-                                scp -r -o StrictHostKeyChecking=accept-new \
-                                    nginx \
-                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/
+    deploy() {    # $1 = image tag, $2 = SHA expected from /version
+        export IMAGE_TAG="$1"
+        docker compose pull &&
+        docker compose up -d --remove-orphans &&
+        docker compose exec -T nginx nginx -t &&
+        docker compose exec -T nginx nginx -s reload &&
+        docker compose up -d --wait --wait-timeout 120 &&
+        curl -fsS --max-time 10 http://127.0.0.1/health &&
+        curl -fsS --max-time 10 -o /dev/null http://127.0.0.1/ &&
+        curl -fsS --max-time 10 http://127.0.0.1/version | grep '"commit": *"'"$2"'"'
+    }
 
-                                scp -o StrictHostKeyChecking=accept-new \
-                                    "$ENV_FILE" \
-                                    ubuntu@$DEPLOY_HOST:$DEPLOY_DIR/.env
+    # For a rollback test, change the second argument to "wrong-sha"
+    if deploy "$new_tag" "$new_tag"; then
+        echo "$new_tag" > .last-good-tag
+        echo "SUCCESS: $new_tag is live."
+        exit 0
+    fi
 
-                                ssh -o StrictHostKeyChecking=accept-new \
-                                    ubuntu@$DEPLOY_HOST \
-                                    "chmod 600 $DEPLOY_DIR/.env"
+    echo "FAILED: $new_tag. Rolling back to $old_tag..."
 
-                                echo "Authenticating with Docker Hub..."
+    if deploy "$old_tag" "$old_tag"; then
+        echo "Rollback successful: $old_tag is running."
+    else
+        echo "CRITICAL: Rollback failed."
+        docker compose ps || true
+        docker compose logs --tail=50 || true
+    fi
 
-                                printf '%s' "$DH_TOKEN" | ssh \
-                                    -o StrictHostKeyChecking=accept-new \
-                                    ubuntu@$DEPLOY_HOST \
-                                    "docker login -u '$DH_USER' --password-stdin"
+    exit 1    # the build fails even if the rollback worked
+}
 
-                                echo "Deploying and verifying commit: $IMAGE_TAG"
-
-                                ssh -o StrictHostKeyChecking=accept-new \
-                                    ubuntu@$DEPLOY_HOST \
-                                    "bash -s -- '$IMAGE_TAG' '$DH_USER'" <<'REMOTE_SCRIPT'
-
-                                set -Eeuo pipefail
-
-                                NEW_TAG="$1"
-                                DOCKERHUB_USER="$2"
-                                DEPLOY_DIR="/home/ubuntu/orbit-deploy"
-
-                                cd "$DEPLOY_DIR"
-
-                                # Read the last successfully deployed version.
-                                if [ ! -s .last-good-tag ]; then
-                                    echo "ERROR: No previous successful deployment recorded."
-                                    echo "Cannot guarantee automatic rollback."
-                                    docker logout || true
-                                    exit 1
-                                fi
-
-                                PREVIOUS_TAG=$(cat .last-good-tag)
-
-                                echo "Previous working version: $PREVIOUS_TAG"
-                                echo "New version: $NEW_TAG"
-
-                                # Wait until all six services are healthy.
-                                wait_for_healthy() {
-                                    local attempt service container status
-                                    local all_healthy
-
-                                    for attempt in $(seq 1 60); do
-                                        all_healthy=true
-
-                                        for service in postgres redis api worker frontend nginx; do
-                                            container=$(docker compose ps -q "$service")
-
-                                            if [ -z "$container" ]; then
-                                                all_healthy=false
-                                                break
-                                            fi
-
-                                            status=$(docker inspect \
-                                                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' \
-                                                "$container")
-
-                                            if [ "$status" != "healthy" ]; then
-                                                all_healthy=false
-                                                break
-                                            fi
-                                        done
-
-                                        if [ "$all_healthy" = true ]; then
-                                            echo "All six services are healthy."
-                                            return 0
-                                        fi
-
-                                        sleep 2
-                                    done
-
-                                    echo "ERROR: Services did not all become healthy."
-                                    docker compose ps
-                                    return 1
-                                }
-
-                                # Deploy a version and run its smoke tests.
-                                deploy_and_verify() {
-                                    local tag="$1"
-                                    local version_json
-
-                                    export IMAGE_TAG="$tag"
-                                    export DOCKERHUB_USER
-
-                                    echo "Pulling images for $tag..."
-                                    docker compose pull || return 1
-
-                                    echo "Starting services..."
-                                    docker compose up -d --remove-orphans || return 1
-
-                                    echo "Checking Nginx configuration..."
-                                    docker compose exec -T nginx nginx -t || return 1
-                                    docker compose exec -T nginx nginx -s reload || return 1
-
-                                    echo "Waiting for healthy containers..."
-                                    wait_for_healthy || return 1
-
-                                    echo "Testing API health endpoint..."
-                                    curl -fsS http://127.0.0.1/health || return 1
-                                    echo
-
-                                    echo "Testing frontend..."
-                                    curl -fsS -o /dev/null http://127.0.0.1/ || return 1
-
-                                    echo "Testing deployed version..."
-                                    version_json=$(curl -fsS http://127.0.0.1/version) || return 1
-                                    echo "$version_json"
-                                    # Keep Python on one line to avoid indentation errors in nested scripts.
-                                    printf '%s' "$version_json" |
-                                        python3 -c 'import json,sys; actual=json.load(sys.stdin).get("commit"); expected="intentionally-wrong-sha"; print(f"Version verified: {actual}") if actual == expected else sys.exit(f"SHA mismatch: expected {expected}, got {actual}")' || return 1
-
-                                    return 0
-                                }
-
-                                # Attempt the new deployment.
-                                echo "Attempting deployment of $NEW_TAG..."
-
-                                if deploy_and_verify "$NEW_TAG"; then
-                                    echo "New deployment passed all checks."
-
-                                    printf '%s\n' "$NEW_TAG" > .last-good-tag.tmp
-                                    mv .last-good-tag.tmp .last-good-tag
-
-                                    echo "Recorded $NEW_TAG as the last known good version."
-
-                                    docker logout || true
-                                    exit 0
-                                else
-                                    DEPLOY_STATUS=$?
-
-                                    echo "ERROR: New deployment failed with status $DEPLOY_STATUS."
-                                    echo "Rolling back to $PREVIOUS_TAG..."
-                                fi
-
-                                # Attempt rollback.
-                                if deploy_and_verify "$PREVIOUS_TAG"; then
-                                    echo "Rollback successful."
-                                    echo "Previous version $PREVIOUS_TAG is running."
-
-                                    docker logout || true
-
-                                    # Return failure because the new deployment failed,
-                                    # even though rollback recovered the previous version.
-                                    exit 1
-                                else
-                                    ROLLBACK_STATUS=$?
-
-                                    echo "CRITICAL: Automatic rollback failed with status $ROLLBACK_STATUS."
-                                    docker compose ps
-                                    docker compose logs --tail=50
-
-                                    docker logout || true
-                                    exit 1
-                                fi
-
-                                echo "CRITICAL: Automatic rollback also failed."
-                                docker compose ps
-                                docker compose logs --tail=50
-                                docker logout || true
-                                exit 1
-
+main "$@" </dev/null
 REMOTE_SCRIPT
-                            '''
-                        }
+                        '''
                     }
                 }
             }
@@ -370,5 +242,25 @@ REMOTE_SCRIPT
 
 
 
+    }
+
+    // L2.10: cleanup that runs after every build, pass or fail
+    post {
+        always {
+            sh '''
+                docker logout || true
+
+                # Remove the images made by this build
+                if [ -n "$IMAGE_TAG" ]; then
+                    docker images --format '{{.Repository}}:{{.Tag}}' |
+                        grep "orbit-.*:$IMAGE_TAG$" |
+                        xargs -r docker rmi || true
+                fi
+
+                # node_modules is created by root inside the lint/test containers
+                docker run --rm -v "$WORKSPACE:/ws" node:20-alpine sh -c 'rm -rf /ws/services/*/node_modules' || true
+            '''
+            deleteDir()
+        }
     }
 }

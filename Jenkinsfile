@@ -305,7 +305,7 @@ pipeline {
                                     echo "$version_json"
                                     # Keep Python on one line to avoid indentation errors in nested scripts.
                                     printf '%s' "$version_json" |
-                                        python3 -c 'import json,sys; actual=json.load(sys.stdin).get("commit"); expected=sys.argv[1]; print(f"Version verified: {actual}") if actual == expected else sys.exit(f"SHA mismatch: expected {expected}, got {actual}")' "$tag" || return 1
+                                        python3 -c 'import json,sys; actual=json.load(sys.stdin).get("commit"); expected="intentionally-wrong-sha"; print(f"Version verified: {actual}") if actual == expected else sys.exit(f"SHA mismatch: expected {expected}, got {actual}")' || return 1
 
                                     return 0
                                 }

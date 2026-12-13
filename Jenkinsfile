@@ -311,27 +311,43 @@ pipeline {
                                 }
 
                                 # Attempt the new deployment.
+                                echo "Attempting deployment of $NEW_TAG..."
+
                                 if deploy_and_verify "$NEW_TAG"; then
                                     echo "New deployment passed all checks."
 
                                     printf '%s\n' "$NEW_TAG" > .last-good-tag.tmp
                                     mv .last-good-tag.tmp .last-good-tag
 
-                                    docker logout || true
-
                                     echo "Recorded $NEW_TAG as the last known good version."
+
+                                    docker logout || true
                                     exit 0
+                                else
+                                    DEPLOY_STATUS=$?
+
+                                    echo "ERROR: New deployment failed with status $DEPLOY_STATUS."
+                                    echo "Rolling back to $PREVIOUS_TAG..."
                                 fi
 
-                                echo "ERROR: New deployment failed verification."
-                                echo "Rolling back to $PREVIOUS_TAG..."
-
+                                # Attempt rollback.
                                 if deploy_and_verify "$PREVIOUS_TAG"; then
                                     echo "Rollback successful."
+                                    echo "Previous version $PREVIOUS_TAG is running."
 
                                     docker logout || true
 
-                                    echo "Previous version $PREVIOUS_TAG is running."
+                                    # Return failure because the new deployment failed,
+                                    # even though rollback recovered the previous version.
+                                    exit 1
+                                else
+                                    ROLLBACK_STATUS=$?
+
+                                    echo "CRITICAL: Automatic rollback failed with status $ROLLBACK_STATUS."
+                                    docker compose ps
+                                    docker compose logs --tail=50
+
+                                    docker logout || true
                                     exit 1
                                 fi
 

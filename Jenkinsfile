@@ -258,7 +258,10 @@ REMOTE_SCRIPT
                 fi
 
                 # node_modules is created by root inside the lint/test containers
-                docker run --rm -v "$WORKSPACE:/ws" node:20-alpine sh -c 'rm -rf /ws/services/*/node_modules' || true
+                docker run --rm \
+                    -v "$WORKSPACE:/ws" \
+                    node:20-alpine \
+                    sh -c 'rm -rf /ws/services/*/node_modules /ws/services/frontend/dist' || true
             '''
             deleteDir()
         }

@@ -1,3 +1,4 @@
+```groovy
 pipeline {
     agent any
 
@@ -51,7 +52,6 @@ pipeline {
             }
         }
 
-
         stage('Secret Scan') {
             steps {
                 echo 'Scanning repository for exposed secrets...'
@@ -68,11 +68,10 @@ pipeline {
                 '''
             }
         }
-        
+
         stage('Build Docker Images') {
             steps {
                 script {
-                    // Get the short commit SHA
                     env.IMAGE_TAG = sh(
                         script: 'git rev-parse --short HEAD',
                         returnStdout: true
@@ -80,22 +79,19 @@ pipeline {
 
                     echo "Building images with tag: ${env.IMAGE_TAG}"
 
-                    // Build API image
                     sh """
                         docker build \
-                        -t orbit-api:${IMAGE_TAG} \
+                            -t orbit-api:${IMAGE_TAG} \
                             --build-arg GIT_COMMIT=${IMAGE_TAG} \
                             ./services/api
                     """
 
-                    // Build Worker image
                     sh """
                         docker build \
                             -t orbit-worker:${IMAGE_TAG} \
                             ./services/worker
                     """
 
-                    // Build Frontend image
                     sh """
                         docker build \
                             -t orbit-frontend:${IMAGE_TAG} \
@@ -104,6 +100,7 @@ pipeline {
                 }
             }
         }
+
         stage('Trivy Image Scan') {
             steps {
                 script {
@@ -155,8 +152,6 @@ pipeline {
             }
         }
 
-        
-        
         stage('Deploy to EC2') {
             steps {
                 withCredentials([
@@ -165,7 +160,10 @@ pipeline {
                         usernameVariable: 'DH_USER',
                         passwordVariable: 'DH_TOKEN'
                     ),
-                    file(credentialsId: 'orbit-env-file', variable: 'ENV_FILE')
+                    file(
+                        credentialsId: 'orbit-env-file',
+                        variable: 'ENV_FILE'
+                    )
                 ]) {
                     sshagent(credentials: ['ec2-deploy-key']) {
                         sh '''
@@ -176,55 +174,71 @@ pipeline {
                             DIR="/home/ubuntu/orbit-deploy"
                             OPTS="-o StrictHostKeyChecking=accept-new"
 
-                            # 1. Copy the files to the server
+                            # 1. Copy deployment files
                             ssh $OPTS $HOST "mkdir -p $DIR"
                             scp $OPTS -r docker-compose.yml nginx $HOST:$DIR/
                             scp $OPTS "$ENV_FILE" $HOST:$DIR/.env
                             ssh $OPTS $HOST "chmod 600 $DIR/.env"
 
-                            # 2. Log the server in to Docker Hub
-                            printf '%s' "$DH_TOKEN" | ssh $OPTS $HOST "docker login -u '$DH_USER' --password-stdin"
+                            # 2. Authenticate with Docker Hub on EC2
+                            printf '%s' "$DH_TOKEN" | ssh $OPTS $HOST \
+                                "docker login -u '$DH_USER' --password-stdin"
 
-                            # 3. Deploy, verify, and roll back if needed
+                            # 3. Deploy, verify and rollback if required
                             ssh $OPTS $HOST "bash -s -- '$IMAGE_TAG' '$DH_USER'" <<'REMOTE_SCRIPT'
+
 main() {
     set -Eeuo pipefail
+
     trap 'docker logout || true' EXIT
 
     cd /home/ubuntu/orbit-deploy
-    export DOCKERHUB_USER="$2"
-    local new_tag="$1" old_tag
-    old_tag=$(cat .last-good-tag)    # stops here if the file is missing
-    [ -n "$old_tag" ]                # stops here if the file is empty
 
-    deploy() {    # $1 = image tag, $2 = SHA expected from /version
+    export DOCKERHUB_USER="$2"
+
+    local new_tag="$1"
+    local old_tag
+
+    old_tag=$(cat .last-good-tag)
+    [ -n "$old_tag" ]
+
+    deploy() {
+        # $1 = image tag
+        # $2 = expected commit SHA
+
         export IMAGE_TAG="$1"
+
         docker compose pull &&
         docker compose up -d --remove-orphans &&
         docker compose exec -T nginx nginx -t &&
         docker compose exec -T nginx nginx -s reload &&
         docker compose up -d --wait --wait-timeout 120 &&
+
+        # HTTPS health check
         curl -fsS --max-time 10 \
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
             https://orbitbeacon.duckdns.org/health &&
 
+        # HTTPS frontend check
         curl -fsS --max-time 10 -o /dev/null \
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
             https://orbitbeacon.duckdns.org/ &&
 
+        # HTTPS version and commit verification
         curl -fsS --max-time 10 \
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
             https://orbitbeacon.duckdns.org/version |
-            grep '"commit": *"'"$2"'"
+            grep -E "\"commit\"[[:space:]]*:[[:space:]]*\"${2}\""
     }
 
-    # For a rollback test, change the second argument to "wrong-sha"
+    # Deploy new version
     if deploy "$new_tag" "$new_tag"; then
         echo "$new_tag" > .last-good-tag
         echo "SUCCESS: $new_tag is live."
         exit 0
     fi
 
+    # Deployment failed: rollback
     echo "FAILED: $new_tag. Rolling back to $old_tag..."
 
     if deploy "$old_tag" "$old_tag"; then
@@ -235,44 +249,41 @@ main() {
         docker compose logs --tail=50 || true
     fi
 
-    exit 1    # the build fails even if the rollback worked
+    exit 1
 }
 
 main "$@" </dev/null
+
 REMOTE_SCRIPT
                         '''
                     }
                 }
             }
         }
-
-
-
-
-
-
     }
 
-    // L2.10: cleanup that runs after every build, pass or fail
+    // L2.10: cleanup after every build
     post {
         always {
             sh '''
                 docker logout || true
 
-                # Remove the images made by this build
+                # Remove images created by this build
                 if [ -n "$IMAGE_TAG" ]; then
                     docker images --format '{{.Repository}}:{{.Tag}}' |
                         grep "orbit-.*:$IMAGE_TAG$" |
                         xargs -r docker rmi || true
                 fi
 
-                # node_modules is created by root inside the lint/test containers
+                # Remove root-owned files created by test containers
                 docker run --rm \
                     -v "$WORKSPACE:/ws" \
                     node:20-alpine \
                     sh -c 'rm -rf /ws/services/*/node_modules /ws/services/frontend/dist' || true
             '''
+
             deleteDir()
         }
     }
 }
+```

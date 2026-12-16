@@ -204,9 +204,18 @@ main() {
         docker compose exec -T nginx nginx -t &&
         docker compose exec -T nginx nginx -s reload &&
         docker compose up -d --wait --wait-timeout 120 &&
-        curl -fsS --max-time 10 http://127.0.0.1/health &&
-        curl -fsS --max-time 10 -o /dev/null http://127.0.0.1/ &&
-        curl -fsS --max-time 10 http://127.0.0.1/version | grep '"commit": *"'"$2"'"'
+        curl -fsS --max-time 10 \
+            --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
+            https://orbitbeacon.duckdns.org/health &&
+
+        curl -fsS --max-time 10 -o /dev/null \
+            --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
+            https://orbitbeacon.duckdns.org/ &&
+
+        curl -fsS --max-time 10 \
+            --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
+            https://orbitbeacon.duckdns.org/version |
+            grep '"commit": *"'"$2"'"
     }
 
     # For a rollback test, change the second argument to "wrong-sha"

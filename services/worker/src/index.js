@@ -13,9 +13,6 @@ const pool = new Pool({
 const redis = createClient({ url: process.env.REDIS_URL || 'redis://localhost:6379' });
 redis.on('error', (e) => console.log('redis error', e.message));
 
-// keep everything we handled so we can debug later
-const history = [];
-
 async function handle(evt) {
   const { rows } = await pool.query('SELECT status FROM orders WHERE id = $1', [evt.id]);
   if (rows.length === 0) {
@@ -29,8 +26,7 @@ async function handle(evt) {
     eta,
     evt.id,
   ]);
-  history.push({ evt, at: Date.now(), snapshot: Buffer.alloc(256 * 1024, 'x') });
-  console.log('handled order', evt.id, 'total so far', history.length);
+  console.log('handled order', evt.id);
 }
 
 async function main() {

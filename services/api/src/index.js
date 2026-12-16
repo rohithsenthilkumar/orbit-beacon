@@ -11,8 +11,6 @@ const app = express();
 app.use(cors({ origin: process.env.CORS_ORIGIN || false }));
 app.use(express.json());
 
-console.log('Starting Beacon API with config:', JSON.stringify(config));
-
 app.get('/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');

@@ -218,7 +218,7 @@ main() {
         docker compose up -d --remove-orphans &&
         docker compose exec -T nginx nginx -t &&
         docker compose exec -T nginx nginx -s reload &&
-        docker compose up -d --wait --wait-timeout 120 &&
+        docker compose up -d --wait --wait-timeout 120 postgres redis api worker frontend nginx &&
 
         # HTTPS health check
         curl -fsS --max-time 10 \
@@ -236,7 +236,10 @@ main() {
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
             https://orbitbeacon.duckdns.org/version) &&
         echo "Version response: $version_json" &&
-        [[ "$version_json" == *"\"commit\":\"${2}\""* ]]
+        case "$version_json" in
+            *'"commit":"'"$2"'"'*) ;;
+            *) return 1 ;;
+        esac
     }
 
     # Deploy new version

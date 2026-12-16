@@ -76,12 +76,19 @@ pipeline {
                         returnStdout: true
                     ).trim()
 
-                    echo "Building images with tag: ${env.IMAGE_TAG}"
+                    env.BUILD_TIME = sh(
+                        script: 'date -u +%Y-%m-%dT%H:%M:%SZ',
+                        returnStdout: true
+                    ).trim()
+
+                    echo "Building images with tag: ${env.IMAGE_TAG} (buildTime: ${env.BUILD_TIME})"
 
                     sh """
                         docker build \
                             -t orbit-api:${IMAGE_TAG} \
                             --build-arg GIT_COMMIT=${IMAGE_TAG} \
+                            --build-arg BUILD_TIME=${BUILD_TIME} \
+                            --build-arg GITHUB_USER=rohithsenthilkumar \
                             ./services/api
                     """
 
@@ -224,10 +231,12 @@ main() {
             https://orbitbeacon.duckdns.org/ &&
 
         # HTTPS version and commit verification
-        curl -fsS --max-time 10 \
+        local version_json
+        version_json=$(curl -fsS --max-time 10 \
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
-            https://orbitbeacon.duckdns.org/version |
-            grep -E "\"commit\"[[:space:]]*:[[:space:]]*\"${2}\""
+            https://orbitbeacon.duckdns.org/version) &&
+        echo "Version response: $version_json" &&
+        echo "$version_json" | grep -Eq "\"commit\"[[:space:]]*:[[:space:]]*\"${2}\""
     }
 
     # Deploy new version

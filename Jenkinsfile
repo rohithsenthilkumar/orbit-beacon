@@ -236,7 +236,7 @@ main() {
             --resolve orbitbeacon.duckdns.org:443:127.0.0.1 \
             https://orbitbeacon.duckdns.org/version) &&
         echo "Version response: $version_json" &&
-        echo "$version_json" | grep -Eq "\"commit\"[[:space:]]*:[[:space:]]*\"${2}\""
+        [[ "$version_json" == *"\"commit\":\"${2}\""* ]]
     }
 
     # Deploy new version

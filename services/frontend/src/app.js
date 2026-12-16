@@ -1,5 +1,5 @@
 
-const API = 'http://localhost:3000/api';
+const API = '/api';
 
 async function loadOrders() {
   try {
